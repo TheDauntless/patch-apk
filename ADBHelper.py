@@ -13,25 +13,26 @@ class ADBHelper:
 
     # -------------------- Public APIs --------------------
 
-    def get_packages(self, pattern: Optional[str] = None) -> List[str]:
-        out = self._run_adb(["shell", "pm", "list", "packages"])
+    def get_packages(self, pattern: str, user: int) -> List[str]:
+
+        target_users = self._list_users(user)
+
         pkgs = []
-        for line in out.splitlines():
-            if line.startswith("package:"):
-                name = line[8:].strip()
-                if pattern is None or pattern.lower() in name.lower():
-                    pkgs.append(name)
+        for target_user in target_users:
+            out = self._run_adb(["shell", "pm", "list", "packages", "--user", str(target_user)], allowed_result_codes=[255, 0])
+            
+            for line in out.splitlines():
+                if line.startswith("package:"):
+                    name = line[8:].strip()
+                    if pattern is None or pattern.lower() in name.lower():
+                        pkgs.append(name)
         return sorted(pkgs)
 
-    def get_apk_paths(self, package: str, user: Optional[str] = "0") -> Tuple[str, List[str]]:
-        if user is not None:
-            resolved_user, paths = self._pm_path_for_user(package, user)
-            if paths:
-                return resolved_user, paths
+    def get_apk_paths(self, package: str, user: int) -> Tuple[str, List[str]]:
 
-        users = self._list_users()
-        try_order = [u for u in users if u != (user or "0")] if user else users
-        for u in try_order:
+        users = self._list_users(user)
+        
+        for u in users:
             resolved_user, paths = self._pm_path_for_user(package, u)
             if paths:
                 return resolved_user, paths
@@ -53,7 +54,7 @@ class ADBHelper:
             Log.verbose(f" Pulled: {rp} -> {dp}")
         return local_paths
 
-    def install_apk(self, apk_path: str, user: str, replace: bool = True) -> None:
+    def install_apk(self, apk_path: str, user: int, replace: bool = True) -> None:
         args = ["install"]
         if replace:
             args.append("-r")
@@ -61,25 +62,31 @@ class ADBHelper:
         cmd = self._adb_cmd(args)
         self._run(cmd, "adb install failed")
 
-    def uninstall_pkg(self, package: str, user: str) -> None:
+    def uninstall_pkg(self, package: str, user: int) -> None:
         cmd = self._adb_cmd(["uninstall", package])
         # Best-effort; don't raise on non-zero (maybe not installed for that user)
         self._run(cmd, raise_on_error=False)
 
     # -------------------- Internals --------------------
 
-    def _pm_path_for_user(self, package: str, user: str) -> Tuple[str, List[str]]:
+    def _pm_path_for_user(self, package: str, user: int) -> Tuple[str, List[str]]:
         Log.verbose(f"[ADB] pm path --user {user} {package}")
         try:
-            out = self._run_adb(["shell", "pm", "path", "--user", user, package], allowed_result_codes=[0, 1])
-        except ADBError:
+            out = self._run_adb(["shell", "pm", "path", "--user", str(user), package], allowed_result_codes=[0, 1, 255])
+        except:
+            print("xxxxxx")
             return user, []
         paths = [line[8:].strip() for line in out.splitlines() if line.startswith("package:")]
         return user, paths
 
-    def _list_users(self) -> List[str]:
+    def _list_users(self, user: int) -> List[str]:
         out = self._run_adb(["shell", "pm", "list", "users"])
-        return re.findall(r"UserInfo{(\d+):", out)
+        all_users = re.findall(r"UserInfo{(\d+):", out)
+        all_users = list(map(int, all_users))
+
+        if user in all_users:
+            return [user]
+        return all_users
 
     def _check_adb(self):
         try:

@@ -163,8 +163,8 @@ def bundle_script_with_bridges(script_path: str, bridges) -> str:
     return out_path
 
 
-def choose_package(adb: ADBHelper, pattern: str) -> str:
-    matches = adb.get_packages(pattern)
+def choose_package(adb: ADBHelper, pattern: str, user: int) -> str:
+    matches = adb.get_packages(pattern, user)
     if not matches:
         Log.abort(f"No packages found matching '{pattern}'")
 
@@ -199,7 +199,7 @@ def main():
     ap.add_argument("pkg_pattern", nargs="?", help="Package name or substring (omit when using --apk)")
     ap.add_argument("--apk", help="Path to a local APK to patch (skips ADB pull/install, no device required)")
     ap.add_argument("--serial", help="adb -s <serial>")
-    ap.add_argument("--user", default="0", help="Preferred user id (fallback to others if not found)")
+    ap.add_argument("--user", default="-1", help="'Limit to specific user id (fallback to all users if not specified or found)", type=int)
     ap.add_argument("--gadget-version", default=None, help="Frida Gadget version (None = latest)")
     ap.add_argument("--no-user-certs", action="store_true", default=False,
                     help="Do not enable user-installed CA certs via networkSecurityConfig")
@@ -271,7 +271,7 @@ def main():
         Log.info(f"Using APK: {colored(args.apk, 'green')}")
     else:
         adb = ADBHelper(serial=args.serial)
-        pkg = choose_package(adb, args.pkg_pattern)
+        pkg = choose_package(adb, args.pkg_pattern, args.user)
 
         Log.info(f"Using package: {colored(pkg, 'green')}")
 
@@ -280,7 +280,7 @@ def main():
         if not apk_paths:
             Log.abort(f"No APK paths found for {pkg}")
 
-        if resolved_user != args.user:
+        if resolved_user != args.user and args.user != -1:
             Log.warn(f"Requested user '{args.user}' not found for package; using user '{resolved_user}' instead.")
     
     if not args.extract_only:
